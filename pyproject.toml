@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "cli-chat"
+version = "0.1.0"
+description = "터미널에서 여러 사람이 함께 쓰는 실시간 채팅"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = ["websockets>=14", "textual>=1.0"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "pytest-asyncio>=0.24"]
+
+[project.scripts]
+cli-chat = "cli_chat.client:main"
+cli-chat-server = "cli_chat.server:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
