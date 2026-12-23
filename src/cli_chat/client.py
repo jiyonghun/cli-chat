@@ -11,6 +11,7 @@ from websockets.asyncio.client import ClientConnection, connect
 from websockets.exceptions import ConnectionClosed, InvalidHandshake, InvalidURI
 
 from . import protocol as p
+from .tls import client_context
 
 
 def to_ws_url(address: str) -> str:
@@ -48,7 +49,8 @@ class ChatApp(App):
     async def listen(self) -> None:
         self.notice(f"{self.url} 에 연결하는 중...")
         try:
-            async with connect(self.url) as ws:
+            tls = client_context() if self.url.startswith("wss://") else None
+            async with connect(self.url, ssl=tls) as ws:
                 await ws.send(p.encode("join", nick=self.nick, code=self.code))
                 async for raw in ws:
                     self.show(p.decode(raw), ws)

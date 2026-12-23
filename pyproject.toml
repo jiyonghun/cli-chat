@@ -4,11 +4,11 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "cli-chat"
-version = "0.1.0"
+version = "0.1.1"
 description = "터미널에서 여러 사람이 함께 쓰는 실시간 채팅"
 readme = "README.md"
 requires-python = ">=3.10"
-dependencies = ["websockets>=14", "textual>=1.0"]
+dependencies = ["websockets>=14", "textual>=1.0", "certifi"]
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "pytest-asyncio>=0.24"]
