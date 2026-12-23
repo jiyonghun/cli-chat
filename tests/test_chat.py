@@ -5,8 +5,9 @@ from textual.widgets import Input, RichLog
 from websockets.asyncio.client import connect
 
 from cli_chat import protocol as p
-from cli_chat.client import ChatApp
+from cli_chat.client import ChatApp, to_ws_url
 from cli_chat.server import start
+from cli_chat.tunnel import TunnelError, open_tunnel
 
 
 @pytest.fixture
@@ -92,3 +93,46 @@ async def test_client_reports_refused_connection():
     app = ChatApp("ws://127.0.0.1:1", "철수")
     async with app.run_test() as pilot:
         await wait_for(pilot, lambda: "연결할 수 없습니다" in log_text(app))
+
+
+@pytest.mark.parametrize("code, ok", [("secret-code", True), ("wrong", False), (None, False), (1, False)])
+async def test_join_code(code, ok):
+    async with start("127.0.0.1", 0, "secret-code") as server:
+        port = server.sockets[0].getsockname()[1]
+        async with connect(f"ws://127.0.0.1:{port}") as ws:
+            await ws.send(p.encode("join", nick="철수", code=code))
+            assert (await recv(ws))["type"] == ("welcome" if ok else "error")
+
+
+def test_web_address_converted():
+    assert to_ws_url("https://a-b.trycloudflare.com") == "wss://a-b.trycloudflare.com"
+    assert to_ws_url("ws://127.0.0.1:1") == "ws://127.0.0.1:1"
+
+
+def fake_cloudflared(tmp_path, monkeypatch, script):
+    exe = tmp_path / "cloudflared"
+    exe.write_text("#!/bin/sh\n" + script)
+    exe.chmod(0o755)
+    monkeypatch.setattr("cli_chat.tunnel.shutil.which", lambda name: str(exe))
+
+
+async def test_tunnel_opens_and_closes(tmp_path, monkeypatch):
+    fake_cloudflared(
+        tmp_path,
+        monkeypatch,
+        "echo 'INF | https://a-b-c.trycloudflare.com |' >&2\necho >&2\n"
+        "echo 'INF Registered tunnel connection' >&2\nexec sleep 30\n",
+    )
+    async with open_tunnel(1234) as (url, proc):
+        assert url == "https://a-b-c.trycloudflare.com"
+        assert proc.returncode is None
+    assert proc.returncode is not None
+
+
+async def test_tunnel_failure_is_reported(tmp_path, monkeypatch):
+    fake_cloudflared(
+        tmp_path, monkeypatch, "echo 'ERR https://api.trycloudflare.com failed' >&2\nexit 1\n"
+    )
+    with pytest.raises(TunnelError, match="failed"):
+        async with open_tunnel(1234):
+            pass

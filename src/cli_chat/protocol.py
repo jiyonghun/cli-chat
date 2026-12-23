@@ -1,7 +1,7 @@
 """서버와 클라이언트가 주고받는 JSON 메시지 형식.
 
 클라이언트 -> 서버
-    {"type": "join", "nick": "..."}      접속 후 첫 메시지
+    {"type": "join", "nick": "...", "code": "..."}   접속 후 첫 메시지
     {"type": "message", "text": "..."}
 
 서버 -> 클라이언트
@@ -16,6 +16,7 @@ import json
 DEFAULT_PORT = 8765
 MAX_NICK = 20
 MAX_TEXT = 2000
+MIN_CODE = 8
 MAX_FRAME = 16 * 1024
 
 

@@ -1,6 +1,7 @@
 """터미널 채팅 클라이언트."""
 
 import argparse
+import os
 from datetime import datetime
 
 from rich.text import Text
@@ -12,6 +13,14 @@ from websockets.exceptions import ConnectionClosed, InvalidHandshake, InvalidURI
 from . import protocol as p
 
 
+def to_ws_url(address: str) -> str:
+    """브라우저용 https 주소를 붙여 넣어도 접속되게 바꾼다."""
+    for web, ws in (("https://", "wss://"), ("http://", "ws://")):
+        if address.startswith(web):
+            return ws + address[len(web):]
+    return address
+
+
 class ChatApp(App):
     TITLE = "cli-chat"
     CSS = """
@@ -20,10 +29,11 @@ class ChatApp(App):
     """
     BINDINGS = [("ctrl+q", "quit", "종료")]
 
-    def __init__(self, url: str, nick: str) -> None:
+    def __init__(self, url: str, nick: str, code: str | None = None) -> None:
         super().__init__()
         self.url = url
         self.nick = nick
+        self.code = code
         self.ws: ClientConnection | None = None
 
     def compose(self) -> ComposeResult:
@@ -39,7 +49,7 @@ class ChatApp(App):
         self.notice(f"{self.url} 에 연결하는 중...")
         try:
             async with connect(self.url) as ws:
-                await ws.send(p.encode("join", nick=self.nick))
+                await ws.send(p.encode("join", nick=self.nick, code=self.code))
                 async for raw in ws:
                     self.show(p.decode(raw), ws)
         except (OSError, InvalidURI, InvalidHandshake) as exc:
@@ -100,12 +110,17 @@ def main() -> None:
     parser.add_argument(
         "--server", default=f"ws://127.0.0.1:{p.DEFAULT_PORT}", help="서버 주소 (기본: %(default)s)"
     )
+    parser.add_argument(
+        "--code",
+        default=os.environ.get("CLI_CHAT_CODE") or None,
+        help="서버의 참가 코드 (환경 변수 CLI_CHAT_CODE도 가능)",
+    )
     args = parser.parse_args()
     try:
         nick = p.clean_nick(args.nick)
     except p.ProtocolError as exc:
         parser.error(str(exc))
-    ChatApp(args.server, nick).run()
+    ChatApp(to_ws_url(args.server), nick, args.code).run()
 
 
 if __name__ == "__main__":
