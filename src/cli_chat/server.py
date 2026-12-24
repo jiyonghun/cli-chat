@@ -102,7 +102,7 @@ async def run(host: str, port: int, code: str | None, public: bool) -> None:
         if not public:
             await server.serve_forever()
             return
-        log.info("인터넷 주소를 만들고 접속되는지 확인하는 중... (최대 몇 분)")
+        log.info("인터넷 주소를 만드는 중... (보통 몇 초, 길면 20분 이상)")
         async with open_tunnel(port, log.info) as (url, tunnel):
             print(
                 "\n다른 네트워크에서도 아래 명령으로 들어올 수 있습니다."

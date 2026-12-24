@@ -140,15 +140,24 @@ async def test_tunnel_opens_after_dns_is_ready(cloudflared):
     assert proc.returncode is not None
 
 
-async def test_unregistered_address_is_not_shown(cloudflared):
-    cloudflared("echo 'ERR quic blocked' >&2\n" + OK, lambda host: False)
+async def test_unregistered_address_is_not_shown(cloudflared, monkeypatch):
+    monkeypatch.setattr(tunnel, "NOTIFY_INTERVAL", 0.03)
+    cloudflared("echo 'x ERR some problem' >&2\n" + OK, lambda host: False)
     notices = []
     with pytest.raises(TunnelError, match="등록되지 않았습니다") as info:
         async with open_tunnel(1234, notices.append):
             pass
-    assert "[quic]" in str(info.value) and "[http2]" in str(info.value)
-    assert "quic blocked" in str(info.value)
-    assert len(notices) == 1
+    assert "some problem" in str(info.value)
+    assert "http2" not in str(info.value)  # 연결은 됐으므로 새 주소로 다시 시작하지 않는다.
+    assert any("분 지남" in n for n in notices)
+
+
+async def test_exit_while_waiting_is_reported(cloudflared, monkeypatch):
+    cloudflared(OK.replace("exec sleep 30", "sleep 0.05"), lambda host: False)
+    monkeypatch.setattr(tunnel, "DNS_TIMEOUT", 5)
+    with pytest.raises(TunnelError, match="종료되었습니다"):
+        async with open_tunnel(1234):
+            pass
 
 
 async def test_falls_back_to_http2(cloudflared):

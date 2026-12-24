@@ -13,14 +13,20 @@ from .tls import client_context
 
 URL = re.compile(r"https://(?!api\.)[a-z0-9-]+\.trycloudflare\.com")
 START_TIMEOUT = 40
-DNS_TIMEOUT = 40
-DNS_INTERVAL = 3
+# Cloudflare가 새 주소를 DNS에 올리는 데 20분 넘게 걸린 사례가 있다.
+DNS_TIMEOUT = 30 * 60
+DNS_INTERVAL = 5
+NOTIFY_INTERVAL = 60
 # 기본 방식(QUIC, UDP)을 막는 네트워크가 있어 실패하면 HTTP/2(TCP)로 다시 시도한다.
 PROTOCOLS = ("quic", "http2")
 
 
 class TunnelError(RuntimeError):
     pass
+
+
+class AddressError(TunnelError):
+    """터널은 연결됐지만 주소가 열리지 않았을 때. 연결 방식을 바꿔도 소용없다."""
 
 
 def _lookup(host: str) -> bool | None:
@@ -41,16 +47,23 @@ def _lookup(host: str) -> bool | None:
         return None
 
 
-async def _wait_dns(host: str) -> None:
-    deadline = asyncio.get_running_loop().time() + DNS_TIMEOUT
+async def _wait_dns(host: str, proc: asyncio.subprocess.Process, notify) -> None:
+    now = asyncio.get_running_loop().time
+    started = now()
+    next_notice = started + NOTIFY_INTERVAL
     while True:
+        if proc.returncode is not None:
+            raise TunnelError("주소를 기다리는 동안 cloudflared가 종료되었습니다.")
         found = await asyncio.to_thread(_lookup, host)
         if found:
             return
-        if asyncio.get_running_loop().time() >= deadline:
+        if now() - started >= DNS_TIMEOUT:
             if found is None:
                 return  # 확인할 방법이 없을 뿐이므로 막지 않는다.
-            raise TunnelError("주소를 받았지만 인터넷에 등록되지 않았습니다.")
+            raise AddressError("주소를 받았지만 인터넷에 등록되지 않았습니다.")
+        if now() >= next_notice:
+            next_notice += NOTIFY_INTERVAL
+            notify(f"Cloudflare가 주소를 여는 중... ({(now() - started) / 60:.0f}분 지남)")
         await asyncio.sleep(DNS_INTERVAL)
 
 
@@ -69,7 +82,7 @@ async def _read_log(stream: asyncio.StreamReader, log: deque, ready: asyncio.Fut
         ready.set_exception(TunnelError("cloudflared가 종료되었습니다."))
 
 
-async def _start(exe: str, port: int, protocol: str):
+async def _start(exe: str, port: int, protocol: str, notify):
     proc = await asyncio.create_subprocess_exec(
         exe, "tunnel", "--no-autoupdate", "--protocol", protocol,
         "--url", f"http://127.0.0.1:{port}",
@@ -84,11 +97,13 @@ async def _start(exe: str, port: int, protocol: str):
             url = await asyncio.wait_for(ready, START_TIMEOUT)
         except asyncio.TimeoutError:
             raise TunnelError("터널 연결 시간이 초과되었습니다.") from None
-        await _wait_dns(urllib.parse.urlsplit(url).hostname)
+        notify("터널이 연결되었습니다. 주소가 열릴 때까지 기다립니다. 끄지 마세요.")
+        await _wait_dns(urllib.parse.urlsplit(url).hostname, proc, notify)
     except TunnelError as exc:
+        lines = list(log)  # 우리가 끄면서 생기는 오류는 제외한다.
         await _stop(proc, reader)
-        problems = [x for x in log if " ERR " in f" {x} " or " WRN " in f" {x} "]
-        raise TunnelError("\n    ".join([str(exc), *problems[-4:]])) from None
+        problems = [x for x in lines if " ERR " in f" {x} " or " WRN " in f" {x} "]
+        raise type(exc)("\n    ".join([str(exc), *problems[-4:]])) from None
     except BaseException:
         await _stop(proc, reader)
         raise
@@ -112,8 +127,11 @@ async def open_tunnel(port: int, notify=lambda text: None):
     errors = []
     for protocol in PROTOCOLS:
         try:
-            url, proc, reader = await _start(exe, port, protocol)
+            url, proc, reader = await _start(exe, port, protocol, notify)
             break
+        except AddressError as exc:
+            errors.append(f"  [{protocol}] {exc}")
+            raise TunnelError("인터넷 주소를 만들지 못했습니다.\n" + "\n".join(errors)) from None
         except TunnelError as exc:
             errors.append(f"  [{protocol}] {exc}")
             if protocol != PROTOCOLS[-1]:
