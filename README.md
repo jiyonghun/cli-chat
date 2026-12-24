@@ -30,6 +30,9 @@
 
 Python 3.10 이상이 필요합니다. 채팅할 사람 모두 설치합니다.
 
+[최신 릴리즈](https://github.com/jiyonghun/cli-chat/releases/latest)에서 `cli-chat.zip`을 받아 압축을 풀고, 그 폴더에서 아래의 `python3 -m venv .venv`부터 실행합니다.
+Git을 쓴다면 처음부터 실행합니다.
+
 ```bash
 git clone https://github.com/jiyonghun/cli-chat.git
 cd cli-chat
@@ -203,3 +206,7 @@ pytest
 - [ ] 고정 주소로 상시 운영
 - [ ] 사용자별 로그인
 - [ ] 종단 간 암호화
+
+## 라이선스
+
+[MIT](LICENSE)
